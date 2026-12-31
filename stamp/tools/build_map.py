@@ -54,6 +54,8 @@ for a in topo["arcs"]:
 fills, users = {}, {}
 for g in next(iter(topo["objects"].values()))["geometries"]:
     region, town = CODE[g["properties"]["code"][:2]], g["properties"]["code"]
+    if g["properties"]["name"] == "군위군":  # 2023년 7월 대구로 편입 (원본은 2018년 경계)
+        region = "대구"
     for poly in (g["arcs"] if g["type"] == "MultiPolygon" else [g["arcs"]]):
         out = ""
         for n, ring in enumerate(poly):

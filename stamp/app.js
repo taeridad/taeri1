@@ -1,44 +1,53 @@
 {
 const $ = id => document.getElementById(id), KEY = "heritage-stamps-v1";
 let lang = /^ko/.test(navigator.language) ? "ko" : "en";
-try { lang = TEXT[localStorage.getItem("heritage-lang")] ? localStorage.getItem("heritage-lang") : lang; } catch {}
-let T = TEXT[lang];
-const info = s => s[lang] || s, routeName = r => (lang === "en" ? ROUTES_EN : ROUTES)[r - 1];
+const store = {get: k => { try { return localStorage.getItem(k); } catch {} }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
+// 지도마다 거점 자료, 길(또는 권역) 이름, 문양 번호
+const BOOKS = {
+  heritage: {sites: SITES, routes: ROUTES, routesEn: ROUTES_EN, motif: r => r},
+  tour100: {sites: TOUR100.sites, routes: TOUR100.routes, routesEn: TOUR100.routesEn, motif: r => [9, 2, 3, 4, 10, 7][r - 1]}
+};
+let mapId = BOOKS[store.get("heritage-map")] ? store.get("heritage-map") : "heritage";
+let book = BOOKS[mapId], sites = book.sites, T;
+if (TEXT[store.get("heritage-lang")]) lang = store.get("heritage-lang");
+const useText = () => { T = {...TEXT[lang], ...TEXT[lang].books[mapId]}; };
+useText();
+const info = s => s[lang] || s, routeName = r => (lang === "en" ? book.routesEn : book.routes)[r - 1];
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const FULL = [2, -8, 464, 582];   // 전국 보기 [x, y, 너비, 높이]
 // 지역 이름표 자리 [x, y], 바다 위면 sea
-const LABEL = {서울: [194, 98], 인천: [128, 128, 1], 경기: [250, 147], 강원: [305, 92], 충북: [276, 201], 충남: [186, 220],
-  세종: [224, 209], 대전: [236, 240], 전북: [212, 300], 전남광주: [192, 382], 대구: [326, 287], 경북: [345, 226], 경남: [300, 346],
-  부산: [388, 360, 1], 울산: [404, 320, 1], 제주: [165, 533]};
-const project = s => [(s.lng - PROJ.lon0) * PROJ.kx, (PROJ.lat0 - s.lat) * 100];
-SITES.forEach(s => { [s.x, s.y] = project(s); });
-const byId = Object.fromEntries(SITES.map(s => [s.id, s]));
-const inSeason = (s, n) => !n || s.routes.some(r => (r > 10) === (n === 2));
-const color = s => st.season === 2 || !inSeason(s, 1) ? "var(--s2)" : "var(--s1)";
+const LABEL = {서울: [194, 98], 인천: [128, 128, 1], 경기: [250, 147], 강원: [305, 92], 충북: [276, 201], 충남: [172, 222],
+  세종: [222, 203], 대전: [232, 235], 전북: [212, 300], 전남광주: [192, 382], 대구: [326, 283], 경북: [345, 226], 경남: [300, 346],
+  부산: [394, 368, 1], 울산: [406, 312, 1], 제주: [165, 533]};
+const LABEL_EN = {충북: [292, 188], 충남: [146, 240], 세종: [212, 206], 대전: [230, 237]};   // 영어 이름은 길어서 자리를 벌린다
+const project = s => { const x = (s.lng - PROJ.lon0) * PROJ.kx; return [s.lng > 130.7 ? x - 107 : x, (PROJ.lat0 - s.lat) * 100]; };   // 울릉도는 작은 상자로 옮긴다
+const byId = {};
+Object.values(BOOKS).forEach(b => b.sites.forEach(s => { [s.x, s.y] = project(s); byId[s.id] = s; }));
+const inSeason = (s, n) => !n || mapId !== "heritage" || s.routes.some(r => (r > 10) === (n === 2));
+const color = s => mapId === "tour100" ? (s.spots.length ? "var(--s3)" : "var(--sub)") : st.season === 2 || !inSeason(s, 1) ? "var(--s2)" : "var(--s1)";
 const st = {season: 0, view: "map", sheet: "", region: "", route: 0, q: "", todo: false, group: null, open: null, here: null, all: false};
 let marks = {}, view = [...FULL], cloud = null, pending = [];
 
 // 옆 메뉴에서 고르는 지도. 자료가 준비되면 ready를 켠다
 const MAPS = [
   {id: "heritage", ready: true, icon: "M3 9l9-5 9 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"},
-  {id: "tour100", icon: "M3 19l6-10 4 6 2-3 6 7zM17 7h.01"},
+  {id: "tour100", ready: true, icon: "M3 19l6-10 4 6 2-3 6 7zM17 7h.01"},
   {id: "light", icon: "M9 21l1.5-12h3L15 21zM9.5 9h5V6l-2.5-2-2.5 2zM4 6l3 1M20 6l-3 1M7 21h10"}
 ];
-let mapId = "heritage";
 // 길마다 다른 문양 (고분, 해와 파도, 석탑, 산사, 책, 주먹도끼, 한라산, 장구, 궁궐, 첨성대, 근대건물, 동굴, 공룡 발자국)
 const MOTIF = ["M2 19h20M3 19a6 7 0 0 1 12 0M12.5 14a5 5 0 0 1 8.5 5", "M3 20q3-3 6 0t6 0t6 0M3 16q3-3 6 0t6 0t6 0M12 4a4 4 0 1 0 .01 0",
   "M6 21h12M8 21v-4h8v4M5 17h14M9 17v-3h6v3M6.5 14h11M10 14v-3h4v3M8 11h8M12 11V5M11 7h2", "M3 11q5-1 9-5q4 4 9 5zM6 11v8M18 11v8M10 19v-5h4v5M3 19h18",
   "M12 6v13M12 6q-4-3-9-1v13q5-2 9 1q4-3 9-1V5q-5-2-9 1", "M12 3q7 8 5 14q-5 5-10 0q-2-6 5-14zM12 3v8l-4 6M12 11l4 6", "M2 19q6-3 8-10h4q2 7 8 10zM10 9q2 2 4 0M6 5h.01M18 6h.01",
   "M4 5v14M20 5v14M4 5q8 9 16 0M4 19q8-9 16 0", "M4 9q5-1 8-5q3 4 8 5zM6 9v3M18 9v3M2 14q3 0 4-2h12q1 2 4 2zM5 14v6M19 14v6M10 20v-4h4v4M3 20h18", "M9 4h6M9 4q0 9-3 15h12q-3-6-3-15M5 21h14M10.5 10h3v3h-3z",
   "M4 20V10l8-6 8 6v10zM9 20v-6h6v6M8 11h.01M12 9h.01M16 11h.01", "M3 20v-9a9 8 0 0 1 18 0v9M8 5v5M12 3v8M16 5v4M9 20v-4M14 20v-5", "M12 21q-5-2-4-7L4 7l5 4 3-8 3 8 5-4-4 7q1 5-4 7z"];
-const motif = r => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOTIF[r - 1]}"/></svg>`;
-const placeKo = s => s.name.split(" ").slice(1).join(" ") || s.name;
-const place = s => lang === "ko" ? placeKo(s) : s.en.name.replace(/(, | in )[A-Z][\w-]*(, Jeju)?$/, "").replace(/^(Andong|Gyeongju|Nonsan|Dalseong|Yeongju|Jangseong|Jeongeup|Hamyang|Hapcheon) /, "");
+const motif = r => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOTIF[book.motif(r) - 1]}"/></svg>`;
+const placeKo = s => s.seal ? s.name.replace(/\(.*\)/, "") : s.name.split(" ").slice(1).join(" ") || s.name;
+const place = s => lang === "ko" ? placeKo(s) : s.seal ? s.en.name.replace(/ \(.*\)/, "") : s.en.name.replace(/(, | in )[A-Z][\w-]*(, Jeju)?$/, "").replace(/^(Andong|Gyeongju|Nonsan|Dalseong|Yeongju|Jangseong|Jeongeup|Hamyang|Hapcheon) /, "");
 const cutName = (s, n) => { const p = place(s), m = lang === "ko" ? n : n * 1.8 | 0; return p.length > m ? p.slice(0, m - 1).trim() + "…" : p; };
 // 전각 도장: 거점 이름 앞 네 글자를 두 줄로 새긴다
 const seal = s => {
-  const t = placeKo(s).replace(/[^가-힣]/g, "").replace(/^서귀포(?=.)/, "").slice(0, 4);
-  return `<span class="seal${t.length < 3 ? " s" : ""}" style="--r:${s.id % 13 - 6}deg">${t.length < 3 ? t : t.slice(0, 2) + "\n" + t.slice(2)}</span>`;
+  const t = s.seal || placeKo(s).replace(/[^가-힣]/g, "").replace(/^서귀포(?=.)/, "").slice(0, 4);
+  return `<span class="seal${t.length < 3 ? " s" : ""}" style="--r:${s.id.slice(-3) % 13 - 6}deg">${t.length < 3 ? t : t.slice(0, 2) + "\n" + t.slice(2)}</span>`;
 };
 let pressed = "";
 
@@ -100,7 +109,7 @@ function fitSites(list) {
   fit({x, y, width: w, height: h}, Math.max(w, h) * .35);
 }
 const zoomed = () => !!st.region || view[2] < 330;
-const mapSites = () => SITES.filter(s => inSeason(s, st.season) && (!st.route || s.routes.includes(st.route)) && (!st.todo || !marks[s.id]));
+const mapSites = () => sites.filter(s => inSeason(s, st.season) && (!st.route || s.routes.includes(st.route)) && (!st.todo || !marks[s.id]));
 
 function drawOver() {
   const k = scale(), pool = mapSites();
@@ -117,10 +126,15 @@ function drawOver() {
   let h = `<text class="ut" x="426" y="${96 - 5 * k}" font-size="${(lang === "ko" ? 12 : 10) * k * Math.min(1, $("stage").clientWidth / 390)}">${T.ulleung}</text>`;
   if (!zoomed()) {
     const u = k * Math.min(1, $("stage").clientWidth / 390, $("stage").clientHeight / 470);   // 작은 화면에서는 이름도 조금 작게
-    h += Object.entries(LABEL).map(([r, [x, y, sea]]) => {
+    h += Object.entries(lang === "en" ? {...LABEL, ...LABEL_EN} : LABEL).map(([r, [x, y, sea]]) => {
       const a = pool.filter(s => s.region === r), n = a.filter(s => marks[s.id]).length, t = n ? `${n}/${a.length}` : String(a.length), w = (t.length * 8 + 14) * u;
       if (!a.length && (r === "세종" || r === "대전")) return "";   // 좁은 곳에 겹쳐 보여 거점이 없으면 이름을 뺀다
       if (!a.length) return `<g class="lab none"><text x="${x}" y="${y}" font-size="${12 * u}">${T.region(r)}</text></g>`;
+      if (r === "세종" || r === "대전") {   // 좁은 지역은 이름과 숫자를 한 칸에 적는다
+        const text = `${T.region(r)} ${t}`, wide = (T.region(r).length * (lang === "ko" ? 12 : 5.4) + t.length * 7 + 14) * u;
+        return `<g class="lab" data-r="${r}" role="button" tabindex="0" aria-label="${T.regLabel(T.region(r), a.length, n)}"><rect x="${x - wide / 2}" y="${y - 14 * u}" width="${wide}" height="${28 * u}" fill="transparent"/>`
+          + `<rect class="pill" x="${x - wide / 2}" y="${y - 10 * u}" width="${wide}" height="${20 * u}" rx="${10 * u}"/><text class="n" x="${x}" y="${y + 4.5 * u}" font-size="${(lang === "ko" ? 12 : 11) * u}">${text}</text></g>`;
+      }
       return `<g class="lab${!sea && n / a.length > .5 ? " dark" : ""}" data-r="${r}" role="button" tabindex="0" aria-label="${T.regLabel(T.region(r), a.length, n)}">`
         + `<rect x="${x - 24 * u}" y="${y - 17 * u}" width="${48 * u}" height="${44 * u}" fill="transparent"/>`
         + `<text x="${x}" y="${y}" font-size="${(lang === "ko" ? 14 : 12.5) * u}">${T.region(r)}</text><rect class="pill" x="${x - w / 2}" y="${y + 5 * u}" width="${w}" height="${19 * u}" rx="${9.5 * u}"/>`
@@ -151,7 +165,7 @@ function drawOver() {
 }
 function goRegion(r) {
   st.region = r; st.group = null; st.all = false; st.sheet = r ? "half" : "";
-  if (r) fitSites(SITES.filter(s => s.region === r)); else setView([...FULL]);
+  if (r) fitSites(sites.filter(s => s.region === r)); else setView([...FULL]);
   render();
 }
 function pickPin(ids) {
@@ -190,22 +204,27 @@ $("back").onclick = () => goRegion("");
 
 /* ---------- 목록 ---------- */
 const km = s => Math.hypot(s.x - st.here.x, s.y - st.here.y) * 1.11;
+const phone = (tel, keep) => { const num = (tel.match(/\d{3,4}-\d{4}$|\d{2,4}-\d{3,4}(-\d{4})?/) || [])[0], a = num && `<a href="tel:${num}">${num}</a>`; return num ? keep ? esc(tel).replace(num, a) : a : ""; };
+const links = q => `<div class="go"><a href="https://map.kakao.com/?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">${T.kakao}</a><a href="https://map.naver.com/p/search/${encodeURIComponent(q)}" target="_blank" rel="noopener">${T.naver}</a></div>`;
 function card(s) {
-  const v = info(s), plus = r => s.plus.includes(r), only = s.plus.length === s.routes.length, on = marks[s.id], query = encodeURIComponent(s.find || s.addr);
+  const v = info(s), plus = r => s.plus.includes(r), only = s.plus.length === s.routes.length, on = marks[s.id];
   const row = (t, d) => d ? `<dt>${t}</dt><dd>${d}</dd>` : "";
-  const num = (s.tel.match(/\d{2,4}-\d{3,4}(-\d{4})?/) || [])[0], call = num && `<a href="tel:${num}">${num}</a>`;
+  const more = s.spots
+    ? s.spots.map(p => `<dl>${row(T.box, `<b>${esc(info(p).box || p.box)}</b>`)}${row(T.hours, esc(info(p).hours || p.hours))}${row(T.tel, phone(p.tel, lang === "ko"))}${row(T.addr, `<span lang="ko">${esc(p.addr)}</span>`)}</dl>${links(p.addr)}`).join("")
+      || links(s.name.split(" & ")[0])
+    : `<dl>${row(T.box, esc(v.box))}${row(T.time, esc(v.time))}${row(v.time ? T.visitHours : T.hours, esc(v.hours))}${row(T.fee, esc(v.fee))}
+      ${row(T.tel, phone(s.tel, lang === "ko"))}${row(T.addr, `<span lang="ko">${esc(s.addr)}</span>`)}</dl>${links(s.find || s.addr)}`;
+  const box = s.spots ? s.spots.length ? (info(s.spots[0]).box || s.spots[0].box) + (s.spots.length > 1 ? T.others(s.spots.length - 1) : "") : "" : v.box;
   return `<li data-id="${s.id}" style="--c:${color(s)}"><div><h3>${esc(v.name)}</h3>
-    <p class="box">${only ? T.plusOnly : esc(v.box)}</p>
+    <p class="box">${only ? T.plusOnly : esc(box)}</p>
     <p class="rt">${s.routes.map(r => routeName(r) + (plus(r) && !only ? T.plus : "")).join(", ")}${st.here ? T.km(km(s).toFixed(km(s) < 10 ? 1 : 0)) : ""}</p></div>
     <button type="button" class="mark${pressed === s.id ? " new" : ""}" id="m${s.id}" aria-pressed="${!!on}" aria-label="${esc(on ? T.markOn(v.name) : T.markOff(v.name))}">${on ? seal(s) + (on.length === 10 ? T.date(+on.slice(5, 7), +on.slice(8)) : T.done) : only ? T.visit : T.stamp}</button>
     <details${st.open === s.id ? " open" : ""}><summary id="d${s.id}">${T.detail}</summary>
       ${v.tip ? `<p class="tip">${esc(v.tip)}</p>` : ""}
-      <dl>${row(T.box, esc(v.box))}${row(T.time, esc(v.time))}${row(v.time ? T.visitHours : T.hours, esc(v.hours))}${row(T.fee, esc(v.fee))}
-      ${row(T.tel, num ? (lang === "ko" ? esc(s.tel).replace(num, call) : call) : "")}${row(T.addr, `<span lang="ko">${esc(s.addr)}</span>`)}</dl>
-      <div class="go"><a href="https://map.kakao.com/?q=${query}" target="_blank" rel="noopener">${T.kakao}</a><a href="https://map.naver.com/p/search/${query}" target="_blank" rel="noopener">${T.naver}</a></div>
+      ${more}
     </details></li>`;
 }
-const line = r => { const a = SITES.filter(s => s.routes.includes(r)); return [a.filter(s => marks[s.id]).length, a.length]; };
+const line = r => { const a = sites.filter(s => s.routes.includes(r)); return [a.filter(s => marks[s.id]).length, a.length]; };
 const VIEWS = {map: ["v-map", "sheetlist"], list: ["v-list", "list"], mine: ["v-mine", "routes"]};
 function fill(ul, list, extra, keep) {
   const opened = keep ? [...ul.querySelectorAll("details[open]")].map(d => d.closest("li").dataset.id) : [];
@@ -221,7 +240,7 @@ function render(keep) {
   }
   document.querySelectorAll("nav button").forEach(b => b.dataset.v === st.view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   $("seasons").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.s === st.season));
-  const pool = mapSites(), names = Object.keys(LABEL).filter(r => SITES.some(s => s.region === r));
+  const pool = mapSites(), names = Object.keys(LABEL).filter(r => sites.some(s => s.region === r));
   const inRegion = r => pool.filter(s => !r || s.region === r);
   if (st.view === "map") {
     const n = pool.filter(s => marks[s.id]).length;
@@ -237,23 +256,24 @@ function render(keep) {
   }
   if (st.view === "list") {
     $("region").innerHTML = ["", ...names].map(r => `<option value="${r}">${r ? T.region(r) : T.anyRegion}</option>`).join(""); $("region").value = st.region;
-    $("route").innerHTML = `<option value="0">${T.anyRoute}</option>` + ROUTES.map((n, i) => st.season && (i >= 10) !== (st.season === 2) ? "" : `<option value="${i + 1}">${routeName(i + 1)}</option>`).join(""); $("route").value = st.route;
+    $("route").innerHTML = `<option value="0">${T.anyRoute}</option>` + book.routes.map((n, i) => mapId === "heritage" && st.season && (i >= 10) !== (st.season === 2) ? "" : `<option value="${i + 1}">${routeName(i + 1)}</option>`).join(""); $("route").value = st.route;
     $("todo").checked = st.todo;
     const q = st.q.trim().toLowerCase();
     let list = inRegion(st.region);
-    if (q) list = SITES.filter(s => inSeason(s, st.season) && q.split(/\s+/).every(w => (s.name + s.addr + s.box + s.region + T.region(s.region) + s.en.name + s.en.box + s.routes.map(r => ROUTES[r - 1] + ROUTES_EN[r - 1])).toLowerCase().includes(w)));
+    if (q) list = sites.filter(s => inSeason(s, st.season) && q.split(/\s+/).every(w => (s.name + (s.addr || "") + (s.box || "") + s.region + T.region(s.region) + s.en.name + (s.en.box || "") + JSON.stringify(s.spots || "") + s.routes.map(r => book.routes[r - 1] + book.routesEn[r - 1])).toLowerCase().includes(w)));
     if (st.here) list = [...list].sort((a, b) => km(a) - km(b));
     const cut = !st.all && !q && list.length > 24;
     $("count").textContent = T.places(q ? T.results : st.region ? T.region(st.region) : T.nation, list.length);
     fill($("list"), cut ? list.slice(0, 15) : list, cut ? `<button type="button" class="more">${T.more(list.length - 15)}</button>` : list.length ? "" : `<p>${T.none}</p>`, keep);
   }
   if (st.view === "mine") {
-    $("total").innerHTML = [1, 2].map(n => { const a = SITES.filter(s => inSeason(s, n)); return `<p>${T["s" + n]}<strong>${a.filter(s => marks[s.id]).length}</strong><span>${T.of(a.length)}</span></p>`; }).join("");
-    $("routes").innerHTML = ROUTES.map((n, i) => {
-      if (st.season && (i >= 10) !== (st.season === 2)) return "";
+    const groups = mapId === "heritage" ? [1, 2].map(n => [T["s" + n], sites.filter(s => inSeason(s, n))]) : [[T.stamped, sites.filter(s => !s.plus.length)], [T.visited, sites]];
+    $("total").innerHTML = groups.map(([name, a]) => `<p>${name}<strong>${a.filter(s => marks[s.id]).length}</strong><span>${T.of(a.length)}</span></p>`).join("");
+    $("routes").innerHTML = book.routes.map((n, i) => {
+      if (mapId === "heritage" && st.season && (i >= 10) !== (st.season === 2)) return "";
       const [d, a] = line(i + 1);
-      return `<li style="--c:var(${i >= 10 ? "--s2" : "--s1"})"><button type="button" class="page" data-route="${i + 1}" id="w${i}" aria-label="${T.page(routeName(i + 1), a, d)}">${motif(i + 1)}<b>${routeName(i + 1)}</b><span>${d}/${a}</span></button><div class="slots">`
-        + SITES.filter(s => s.routes.includes(i + 1)).map(s => `<button type="button" class="slot" data-slot="${s.id}"${marks[s.id] ? " data-on" : ""} aria-label="${esc(info(s).name)}${marks[s.id] ? T.isDone : ""}">${marks[s.id] ? seal(s) : `<i>${motif(i + 1)}</i>`}${esc(cutName(s, lang === "ko" ? 12 : 17))}</button>`).join("") + `</div></li>`;
+      return `<li style="--c:var(${mapId === "tour100" ? "--s3" : i >= 10 ? "--s2" : "--s1"})"><button type="button" class="page" data-route="${i + 1}" id="w${i}" aria-label="${T.page(routeName(i + 1), a, d)}">${motif(i + 1)}<b>${routeName(i + 1)}</b><span>${d}/${a}</span></button><div class="slots">`
+        + sites.filter(s => s.routes.includes(i + 1)).map(s => `<button type="button" class="slot" data-slot="${s.id}"${marks[s.id] ? " data-on" : ""} aria-label="${esc(info(s).name)}${marks[s.id] ? T.isDone : ""}">${marks[s.id] ? seal(s) : `<i>${motif(i + 1)}</i>`}${esc(cutName(s, lang === "ko" ? 12 : 17))}</button>`).join("") + `</div></li>`;
     }).join("");
   }
   pressed = "";
@@ -308,22 +328,27 @@ const menu = open => {
 };
 function drawMaps() {
   $("maps").innerHTML = MAPS.map(m => `<li><button type="button" id="map-${m.id}" data-m="${m.id}" aria-pressed="${m.id === mapId}" ${m.ready ? "" : " disabled"}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${m.icon}"/></svg><span><b>${T.maps[m.id][0]}</b><small>${T.maps[m.id][1](SITES.length)}</small></span><em>${m.id === mapId ? T.viewing : m.ready ? "" : T.soon}</em></button></li>`).join("");
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${m.icon}"/></svg><span><b>${T.maps[m.id][0]}</b><small>${T.maps[m.id][1](BOOKS[m.id]?.sites.length)}</small></span><em>${m.id === mapId ? T.viewing : m.ready ? "" : T.soon}</em></button></li>`).join("");
 }
 $("menu").onclick = () => menu(true);
 $("scrim").onclick = () => menu(false);
-$("maps").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) { mapId = b.dataset.m; drawMaps(); menu(false); st.view = "map"; goRegion(""); } };
+$("maps").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) { setMap(b.dataset.m); menu(false); } };
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("scrim").hidden) menu(false); });
+function setMap(id) {
+  mapId = id; book = BOOKS[id]; sites = book.sites; store.set("heritage-map", id);
+  Object.assign(st, {season: 0, view: "map", route: 0, q: "", todo: false, all: false}); $("q").value = "";
+  setLang(lang); goRegion("");
+}
 /* ---------- 언어 ---------- */
 function setLang(l) {
-  lang = l; T = TEXT[l]; document.documentElement.lang = l;
+  lang = l; useText(); $("seasons").hidden = mapId !== "heritage"; document.documentElement.lang = l;
   document.querySelectorAll("[data-t]").forEach(e => { e.innerHTML = T[e.dataset.t]; });
   $("title").textContent = T.title; $("lang").textContent = T.other; $("lang").lang = l === "ko" ? "en" : "ko";
   $("q").placeholder = T.search;
   Object.entries({q: "search", map: "mapLabel", menu: "menu", zin: "zin", zout: "zout", region: "pickRegion", route: "pickRoute"}).forEach(([id, k]) => $(id).setAttribute("aria-label", T[k]));
   drawMaps();
 }
-$("lang").onclick = () => { setLang(lang === "ko" ? "en" : "ko"); try { localStorage.setItem("heritage-lang", lang); } catch {} render(true); };
+$("lang").onclick = () => { setLang(lang === "ko" ? "en" : "ko"); store.set("heritage-lang", lang); render(true); };
 setLang(lang);
 $("roundel").innerHTML = `<linearGradient id="pearl" gradientUnits="userSpaceOnUse" x1="-50" y1="-50" x2="50" y2="50"><stop stop-color="#8fe3d6"/><stop offset=".3" stop-color="#d9c2f0"/><stop offset=".55" stop-color="#f7dcd0"/><stop offset=".8" stop-color="#8fc7f2"/><stop offset="1" stop-color="#c9f0c4"/></linearGradient><circle r="48"/><circle r="44"/><circle r="9"/><circle r="4"/>` + [...Array(8)].map((_, i) => `<path transform="rotate(${i * 45})" d="M0-12C-13-22-9-36 0-41C9-36 13-22 0-12zM0-18v-12"/>`).join("");   // 연꽃무늬 수막새
 
