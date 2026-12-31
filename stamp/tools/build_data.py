@@ -4,12 +4,16 @@
   python3 stamp/tools/build_data.py            # 새로 받아서 생성
   python3 stamp/tools/build_data.py --cache DIR  # 받아 둔 road1.json~road13.json 사용
 
+영문: 거점 이름은 공식 영문 누리집을 쓰고, 스탬프함 위치·시간·주의할 점은 tools/en.tsv의 번역을 쓴다
+(공식 외국어 페이지에는 옛 스탬프 위치가 남아 있다). 한국어 자료가 바뀌면 번역을 다시 보라고 알려 준다.
+
 공식 자료보다 새롭거나 정확한 공지가 있는 항목은 아래 FIX에서 덮어쓴다.
 """
-import html, json, pathlib, re, sys, time, urllib.request
+import hashlib, html, json, pathlib, re, sys, time, urllib.request
 from datetime import date
 
-URL = "https://www.kh.or.kr/visit/kor/road/position/%d/list.do"
+URL = "https://www.kh.or.kr/visit/%s/road/position/%d/list.do"
+TOOLS = pathlib.Path(__file__).resolve().parent
 OUT = pathlib.Path(__file__).resolve().parent.parent / "data.js"
 ROUTES = ["가야 문명의 길", "관동 풍류의 길", "백제 고도의 길", "산사의 길", "서원의 길",
           "선사 지질의 길", "설화와 자연의 길", "소릿길", "왕가의 길", "천년 정신의 길",
@@ -53,10 +57,57 @@ COORD = {
 }
 
 
-def load(road, cache):
+ROUTES_EN = ["Gaya Culture Route", "Gwandong Pungryu Era Route", "Baekje Antiquity Route",
+             "Korean Temple Monasteries (Sansa) Route", "Korean Confucian Academy Route", "Prehistoric Landscape Route",
+             "Mythic Landscape Route", "Folk Music Route", "Royalty Route", "Golden Era Route",
+             "Modern Heritage Route", "Natural Cave Route", "Korean Peninsula Dinosaur Route"]
+# 시즌2는 국문과 영문 글 번호가 규칙적이지 않아 따로 잇는다 (국문 끝 6자리: 영문 끝 6자리)
+EN_ID = {"100003": "070018", "070013": "070015", "070009": "070010", "100005": "070020", "100002": "070017",
+         "100004": "070019", "070010": "070012", "070011": "070013", "070012": "070014", "110012": "070035",
+         "110016": "070036", "100020": "070030", "100021": "070031", "100022": "070032", "110017": "070037",
+         "110011": "070034", "100023": "070033", "100019": "070029", "100009": "070023", "100008": "070021",
+         "100017": "070026", "100018": "070028", "100013": "070025", "100010": "070024"}
+FEE = [("성인", "Adults"), ("어른", "Adults"), ("대인", "Adults"), ("청소년", "teens"), ("중고생", "teens"), ("초등학생", "elementary students"), ("유치원생", "preschoolers"),
+       ("어린이", "children"), ("소인", "children"), ("군인", "soldiers"), ("군경", "soldiers and police"), ("무료", "Free"), ("경로", "seniors")]
+
+
+def fee_en(name, fee):
+    """요금은 규칙으로 옮기고, 규칙으로 안 되는 것만 따로 적는다."""
+    special = {
+        "고령 지산동 고분군": "2,000 KRW", "부여나성": "Free / Royal Tombs: Adults 1,000, teens 600, children 400 KRW",
+        "제주 서귀포 산방산": "Free / Sanbanggulsa: Adults 1,000, teens, soldiers and children 500 KRW",
+        "제주 서귀포 쇠소깍": "Free / Raft ride (teu): Adults 8,000, children 5,000 KRW",
+        "제주 선흘리 거문오름": "Adults 2,000, teens and soldiers 1,000, children 1,000 KRW",
+        "필봉농악전수관": "Free / Nongak drumming class: students 9,000, adults 10,000 KRW",
+        "남한산성": "Palace: Adults 2,000, teens 1,000 KRW", "수원 화성": "Free / Museum: Adults 2,000, teens and soldiers 1,000 KRW, children free",
+        "창덕궁": "Adults 3,000 KRW (free if you wear hanbok)", "경복궁": "Adults 3,000 KRW (free if you wear hanbok)",
+        "강화 고인돌 유적": "Free / Museum: Adults 3,000, children, teens and soldiers 2,000 KRW",
+        "경주 석굴암": "Free", "포천 한탄강세계지질공원센터": "Adults 5,000, teens and children 4,000 KRW",
+        "안동 도산서원": "Adults 2,000, children, teens and uniformed personnel 1,000 KRW",
+        "군산 역사문화공간": "Adults 2,000 KRW, combined museum ticket 3,000 KRW",
+        "목포 근대역사문화공간": "Adults 2,000, teens and soldiers 1,000, elementary students 500 KRW, younger children free",
+        "인천 개항누리길": "Adults 500, teens, soldiers and police 300 KRW, children free",
+        "단양 고수동굴": "Paid entry, see the website", "해남 우항리 공룡·익룡·새발자국 화석산지": "Paid entry, varies by age, see the website",
+        "단양 온달동굴": "Combined ticket: Adults 5,000, teens and soldiers 3,500, children 2,500, seniors 1,500 KRW",
+        "삼척 대금굴": "About 12,000 KRW (includes Hwanseongul, see the website)",
+        "삼척 환선굴": "Adults 4,500, teens 3,000, children and soldiers 2,000 KRW, free for people with disabilities",
+        "정선 화암동굴": "Adults 7,000, teens and soldiers 5,500, children 4,000 KRW, free for ages 65 and over",
+        "평창 백룡동굴": "Paid entry, varies by tour and age, shown when you book",
+        "목포자연사박물관": "Adults 3,000, teens and soldiers 2,000, elementary students 1,000, preschoolers 500 KRW",
+        "여수 낭도리 공룡발자국 화석산지": "Free (ferry fare not included)",
+        "진주 충무공동 익룡·새·공룡발자국 화석산지": "Adults 2,000, teens and soldiers 1,000, children 500 KRW, free for seniors and infants"}
+    if name in special:
+        return special[name]
+    for k, e in FEE:
+        fee = fee.replace(k, e)
+    fee = re.sub(r"(?<=[a-z])(?=\d)", " ", fee.replace("원", " KRW").replace("·", ", "))
+    return re.sub(r"\s*,\s*(?=[a-zA-Z])", ", ", fee).replace(" / ", ", ")
+
+
+def load(road, cache, lang="kor"):
     if cache:
-        return json.loads((pathlib.Path(cache) / f"road{road}.json").read_text("utf-8"))
-    req = urllib.request.Request(URL % road, headers={"User-Agent": "Mozilla/5.0"})
+        return json.loads((pathlib.Path(cache) / (f"road{road}.json" if lang == "kor" else f"r_{lang}_{road}.json")).read_text("utf-8"))
+    req = urllib.request.Request(URL % (lang, road), headers={"User-Agent": "Mozilla/5.0"})
     time.sleep(0.5)
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
@@ -65,6 +116,34 @@ def load(road, cache):
 def clean(s):
     s = html.unescape(html.unescape(re.sub(r"<[^>]+>", "", s or "")))
     return re.sub(r"\s+", " ", s).replace("휴뮤", "휴무").strip()
+
+
+def add_english(sites, cache):
+    names = {p["bbscttSn"][-6:]: clean(p["bbscttSj"]).replace(" ,", ",")
+             for road in range(1, 14) for p in load(road, cache, "en")["item"]["list"]}
+    rows = {}
+    for row in (TOOLS / "en.tsv").read_text("utf-8").splitlines():
+        cols = (row.split("\t") + [""] * 5)[:5]
+        rows[cols[0]] = cols[1:]
+    stamp_file = TOOLS / "en_source.json"   # 번역할 때의 한국어 원문 지문
+    old = json.loads(stamp_file.read_text("utf-8")) if stamp_file.exists() else {}
+    now = {}
+    for name, s in sites.items():
+        now[name] = hashlib.md5("|".join([s["box"], s["time"], s["hours"], s["fee"], s["tip"]]).encode()).hexdigest()[:8]
+        if name not in rows:
+            sys.exit(f"영문 번역이 없는 거점: {name} (tools/en.tsv에 추가하세요)")
+        if name in old and old[name] != now[name]:
+            print(f"한국어 자료가 바뀜, 영문 확인 필요: {name}")
+        box, hours, tip, when = rows[name]
+        s["en"] = {"name": names[EN_ID.get(s["id"][-6:], s["id"][-6:])], "box": box, "time": when, "hours": hours,
+                   "fee": fee_en(name, s["fee"]), "tip": tip}
+        if name == "목포 수중유산박물관":
+            s["en"]["name"] = "National Maritime Museum, Mokpo"
+        left = re.findall("[가-힣]+", json.dumps(s["en"], ensure_ascii=False))
+        if left:
+            print("영문에 남은 한글:", name, left)
+    if "--accept" in sys.argv or not old:
+        stamp_file.write_text(json.dumps(now, ensure_ascii=False, indent=0), "utf-8")
 
 
 def main():
@@ -84,7 +163,10 @@ def main():
                 "id": p["bbscttSn"], "name": name, "region": region, "addr": addr,
                 "lat": round(float(a["bbscttLat"]), 5), "lng": round(float(a["bbscttLng"]), 5),
                 "box": f.get("0017", ""), "time": "", "hours": f.get("0014", ""),
-                "tel": f.get("0015", ""), "fee": f.get("0021", ""), "tip": "", "routes": [], "plus": []})
+                "tel": f.get("0015", ""), "fee": f.get("0021", ""), "tip": "", "routes": [], "plus": [], "_d": p.get("updtDe") or ""})
+            if (p.get("updtDe") or "") > s["_d"]:   # 두 길에 있는 거점은 더 최근에 고친 시간을 쓴다
+                s["hours"] = f.get("0014") or s["hours"]
+                s["_d"] = p["updtDe"]
             if road not in s["routes"]:
                 s["routes"].append(road)
             if f.get("0012") == "Y" and road not in s["plus"]:
@@ -94,16 +176,20 @@ def main():
     if 10 not in byeongsan["routes"]:
         byeongsan["routes"].append(10)
         byeongsan["plus"].append(10)
+    for s in sites.values():
+        del s["_d"]
     for name, fix in FIX.items():
         sites[name].update(fix)
     for name, (lat, lng) in COORD.items():
         sites[name].update(lat=lat, lng=lng)
+    add_english(sites, cache)
     rows = ",\n".join(json.dumps(s, ensure_ascii=False) for s in sites.values())
     OUT.write_text(
         "// tools/build_data.py가 만든 파일입니다. 직접 고치지 말고 스크립트를 고치세요.\n"
         "// 출처: 국가유산 방문 캠페인 공식 누리집 (www.kh.or.kr/visit)\n"
         f"const DATA_DATE = \"{date.today()}\";\n"
         f"const ROUTES = {json.dumps(ROUTES, ensure_ascii=False)};\n"
+        f"const ROUTES_EN = {json.dumps(ROUTES_EN)};\n"
         f"const SITES = [\n{rows}\n];\n", "utf-8")
     s1 = [s for s in sites.values() if any(r <= 10 for r in s["routes"])]
     s2 = [s for s in sites.values() if any(r > 10 for r in s["routes"])]

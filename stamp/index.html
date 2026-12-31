@@ -3,51 +3,69 @@
 <head>
 <meta charset="utf-8">
 <title>국가유산 스탬프 지도</title>
-<meta name="claude:search" content="국가유산 방문캠페인 방문자 여권의 스탬프 위치를 우리나라 지도에서 찾는 비공식 앱. 시·도를 누르면 그 지역 거점이 모여 보이고, 스탬프함 위치·이용 시간·전화·요금을 확인하고 찍은 도장을 기록한다. 시즌1과 시즌2, 13개 길별 진행률을 보여 준다. 쪽빛 바다 위에 한지색 지도가 놓인 화면. 스탬프 투어 지도, heritage passport stamp map.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<meta name="claude:search" content="국가유산 방문캠페인 방문자 여권의 스탬프 위치를 우리나라 지도에서 찾는 비공식 모바일 앱. 시·도를 누르면 그 지역 거점 목록이 아래에서 올라오고, 스탬프함 위치·이용 시간·전화·요금을 확인하고 찍은 도장을 기록한다. 아래쪽 메뉴로 지도, 목록, 내 도장을 오가며 시즌1과 시즌2, 13개 길별 진행률을 본다. 왼쪽 메뉴에서 볼 지도를 고르고, 내 도장 화면은 여권 속지처럼 칸마다 전각 도장이 채워진다. 한국어와 영어를 오갈 수 있다. 나전칠기 표지와 한지 속지로 꾸민 여권 스탬프북 모습. 스탬프 투어 지도, heritage passport stamp map.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <section id="mapside" aria-label="스탬프 지도">
-    <header>
-      <h1>국가유산 스탬프 지도</h1>
-      <p id="progress" aria-live="polite"></p>
-    </header>
+<div id="app">
+  <header>
+    <div id="bar"><button type="button" id="menu" aria-label="지도 고르기 메뉴 열기" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><h1 id="title"></h1><button type="button" id="lang"></button></div>
     <div id="seasons" role="group" aria-label="여권 고르기">
-      <button type="button" data-s="0">전체</button>
-      <button type="button" data-s="1">시즌1</button>
-      <button type="button" data-s="2">시즌2</button>
+      <button type="button" data-s="0" data-t="all"></button>
+      <button type="button" data-s="1" data-t="s1"></button>
+      <button type="button" data-s="2" data-t="s2"></button>
     </div>
-    <div id="stage">
-      <svg id="map" role="group" aria-label="우리나라 지도. 지역을 누르면 확대됩니다."></svg>
-      <button type="button" id="back" hidden>전국 지도</button>
-      <div id="zoom"><button type="button" id="zin" aria-label="확대">+</button><button type="button" id="zout" aria-label="축소">−</button></div>
-    </div>
-  </section>
-  <section id="listside" aria-label="스탬프 목록">
-    <div id="regions" class="scroll" role="group" aria-label="지역 고르기"></div>
-    <div id="tools">
-      <input id="q" type="search" placeholder="이름, 주소, 스탬프함 위치 검색" aria-label="검색" autocomplete="off">
-      <select id="route" aria-label="길 고르기"></select>
-      <label><input id="todo" type="checkbox"> 안 찍은 곳만</label>
-      <button type="button" id="near" hidden>가까운 순</button>
-    </div>
-    <h2 id="count" aria-live="polite"></h2>
-    <p id="msg" role="status"></p>
-    <ul id="list"></ul>
-    <h2>길별 진행률</h2>
-    <ul id="routes"></ul>
-    <footer>
-      <p>개인이 만든 비공식 안내예요. 스탬프함 위치와 운영시간은 바뀔 수 있으니 방문 전에 거점이나 캠페인 콜센터 <a href="tel:1670-8904">1670-8904</a>로 확인하세요.</p>
-      <p>공식 완주 기준은 시즌1 도장 76개, 시즌2 도장 24개예요. 이 앱은 장소 수로 세기 때문에 플러스 거점이 포함되고, 두 번 찍는 종묘는 한 곳으로 세요.</p>
-      <p>자료: <a href="https://www.kh.or.kr/visit">국가유산 방문 캠페인 공식 누리집</a>, <span id="date"></span> 기준. 지도 경계: 통계청 SGIS(2018), 공공누리 제1유형. 실제 측량용 지도가 아니에요.</p>
-    </footer>
-  </section>
-</main>
+  </header>
+  <p id="msg" role="status"></p>
+  <main>
+    <section id="v-map" aria-label="지도">
+      <div id="stage">
+        <svg id="map" role="group" aria-label="우리나라 지도. 지역을 누르면 확대됩니다."></svg>
+        <button type="button" id="back" data-t="back" hidden></button>
+        <button type="button" id="clear" hidden></button>
+        <div id="zoom"><button type="button" id="zin" aria-label="확대">+</button><button type="button" id="zout" aria-label="축소">−</button></div>
+      </div>
+      <div id="hint"></div>
+      <div id="sheet" hidden>
+        <div id="grip"><button type="button" id="grab" aria-label="목록 크게 보기"></button><h2 id="sheettitle" aria-live="polite"></h2><button type="button" id="close" data-t="close"></button></div>
+        <ul id="sheetlist" class="cards"></ul>
+      </div>
+    </section>
+    <section id="v-list" aria-label="목록" hidden>
+      <div id="tools">
+        <input id="q" type="search" autocomplete="off">
+        <select id="region" aria-label="지역 고르기"></select>
+        <select id="route" aria-label="길 고르기"></select>
+        <label><input id="todo" type="checkbox"> <span data-t="todo"></span></label>
+        <button type="button" id="near" data-t="near" hidden></button>
+      </div>
+      <h2 id="count" aria-live="polite"></h2>
+      <ul id="list" class="cards"></ul>
+    </section>
+    <section id="v-mine" aria-label="내 도장" hidden>
+      <div id="total"></div>
+      <ul id="routes"></ul>
+      <footer data-t="foot"></footer>
+    </section>
+  </main>
+  <nav aria-label="메뉴">
+    <button type="button" data-v="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span data-t="nav_map"></span></button>
+    <button type="button" data-v="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span data-t="nav_list"></span></button>
+    <button type="button" data-v="mine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14c.5-3-2-4.5-2-7a5 5 0 0 1 10 0c0 2.5-2.5 4-2 7M5 14h14v4H5zM5 21h14"/></svg><span data-t="nav_mine"></span></button>
+  </nav>
+  <div id="scrim" hidden></div>
+  <aside id="drawer" aria-label="지도 고르기" inert>
+    <svg id="roundel" viewBox="-50 -50 100 100" aria-hidden="true"></svg>
+    <h2 data-t="which"></h2>
+    <ul id="maps"></ul>
+    <p data-t="soonnote"></p>
+  </aside>
+</div>
 <script src="data.js"></script>
 <script src="map.js"></script>
+<script src="text.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

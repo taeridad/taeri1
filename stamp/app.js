@@ -1,9 +1,13 @@
 {
 const $ = id => document.getElementById(id), KEY = "heritage-stamps-v1";
+let lang = /^ko/.test(navigator.language) ? "ko" : "en";
+try { lang = TEXT[localStorage.getItem("heritage-lang")] ? localStorage.getItem("heritage-lang") : lang; } catch {}
+let T = TEXT[lang];
+const info = s => s[lang] || s, routeName = r => (lang === "en" ? ROUTES_EN : ROUTES)[r - 1];
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const FULL = [2, -8, 464, 582];   // 전국 보기 [x, y, 너비, 높이]
 // 지역 이름표 자리 [x, y], 바다 위면 sea
-const LABEL = {서울: [201, 109], 인천: [128, 128, 1], 경기: [232, 152], 강원: [305, 92], 충북: [262, 186], 충남: [186, 220],
+const LABEL = {서울: [194, 98], 인천: [128, 128, 1], 경기: [250, 147], 강원: [305, 92], 충북: [276, 201], 충남: [186, 220],
   세종: [224, 209], 대전: [236, 240], 전북: [212, 300], 전남광주: [192, 382], 대구: [326, 287], 경북: [345, 226], 경남: [300, 346],
   부산: [388, 360, 1], 울산: [404, 320, 1], 제주: [165, 533]};
 const project = s => [(s.lng - PROJ.lon0) * PROJ.kx, (PROJ.lat0 - s.lat) * 100];
@@ -11,8 +15,32 @@ SITES.forEach(s => { [s.x, s.y] = project(s); });
 const byId = Object.fromEntries(SITES.map(s => [s.id, s]));
 const inSeason = (s, n) => !n || s.routes.some(r => (r > 10) === (n === 2));
 const color = s => st.season === 2 || !inSeason(s, 1) ? "var(--s2)" : "var(--s1)";
-const st = {season: 0, region: "", route: 0, q: "", todo: false, group: null, open: null, here: null, all: false};
+const st = {season: 0, view: "map", sheet: "", region: "", route: 0, q: "", todo: false, group: null, open: null, here: null, all: false};
 let marks = {}, view = [...FULL], cloud = null, pending = [];
+
+// 옆 메뉴에서 고르는 지도. 자료가 준비되면 ready를 켠다
+const MAPS = [
+  {id: "heritage", ready: true, icon: "M3 9l9-5 9 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"},
+  {id: "tour100", icon: "M3 19l6-10 4 6 2-3 6 7zM17 7h.01"},
+  {id: "light", icon: "M9 21l1.5-12h3L15 21zM9.5 9h5V6l-2.5-2-2.5 2zM4 6l3 1M20 6l-3 1M7 21h10"}
+];
+let mapId = "heritage";
+// 길마다 다른 문양 (고분, 해와 파도, 석탑, 산사, 책, 주먹도끼, 한라산, 장구, 궁궐, 첨성대, 근대건물, 동굴, 공룡 발자국)
+const MOTIF = ["M2 19h20M3 19a6 7 0 0 1 12 0M12.5 14a5 5 0 0 1 8.5 5", "M3 20q3-3 6 0t6 0t6 0M3 16q3-3 6 0t6 0t6 0M12 4a4 4 0 1 0 .01 0",
+  "M6 21h12M8 21v-4h8v4M5 17h14M9 17v-3h6v3M6.5 14h11M10 14v-3h4v3M8 11h8M12 11V5M11 7h2", "M3 11q5-1 9-5q4 4 9 5zM6 11v8M18 11v8M10 19v-5h4v5M3 19h18",
+  "M12 6v13M12 6q-4-3-9-1v13q5-2 9 1q4-3 9-1V5q-5-2-9 1", "M12 3q7 8 5 14q-5 5-10 0q-2-6 5-14zM12 3v8l-4 6M12 11l4 6", "M2 19q6-3 8-10h4q2 7 8 10zM10 9q2 2 4 0M6 5h.01M18 6h.01",
+  "M4 5v14M20 5v14M4 5q8 9 16 0M4 19q8-9 16 0", "M4 9q5-1 8-5q3 4 8 5zM6 9v3M18 9v3M2 14q3 0 4-2h12q1 2 4 2zM5 14v6M19 14v6M10 20v-4h4v4M3 20h18", "M9 4h6M9 4q0 9-3 15h12q-3-6-3-15M5 21h14M10.5 10h3v3h-3z",
+  "M4 20V10l8-6 8 6v10zM9 20v-6h6v6M8 11h.01M12 9h.01M16 11h.01", "M3 20v-9a9 8 0 0 1 18 0v9M8 5v5M12 3v8M16 5v4M9 20v-4M14 20v-5", "M12 21q-5-2-4-7L4 7l5 4 3-8 3 8 5-4-4 7q1 5-4 7z"];
+const motif = r => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOTIF[r - 1]}"/></svg>`;
+const placeKo = s => s.name.split(" ").slice(1).join(" ") || s.name;
+const place = s => lang === "ko" ? placeKo(s) : s.en.name.replace(/(, | in )[A-Z][\w-]*(, Jeju)?$/, "").replace(/^(Andong|Gyeongju|Nonsan|Dalseong|Yeongju|Jangseong|Jeongeup|Hamyang|Hapcheon) /, "");
+const cutName = (s, n) => { const p = place(s), m = lang === "ko" ? n : n * 1.8 | 0; return p.length > m ? p.slice(0, m - 1).trim() + "…" : p; };
+// 전각 도장: 거점 이름 앞 네 글자를 두 줄로 새긴다
+const seal = s => {
+  const t = placeKo(s).replace(/[^가-힣]/g, "").replace(/^서귀포(?=.)/, "").slice(0, 4);
+  return `<span class="seal${t.length < 3 ? " s" : ""}" style="--r:${s.id % 13 - 6}deg">${t.length < 3 ? t : t.slice(0, 2) + "\n" + t.slice(2)}</span>`;
+};
+let pressed = "";
 
 /* ---------- 기록 저장: 기본은 이 브라우저, claude.ai에서 열면 계정별 저장소 ---------- */
 try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
@@ -20,12 +48,12 @@ const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(marks))
 const today = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 async function push(id) {
   try { const d = cloud.doc(id); await (marks[id] ? d.set({on: marks[id]}) : d.delete()); $("msg").textContent = ""; }
-  catch { $("msg").textContent = "기록을 저장하지 못했어요. 잠시 후 다시 눌러 주세요."; }
+  catch { $("msg").textContent = T.saveFail; }
 }
 function toggle(id) {
-  if (marks[id]) delete marks[id]; else marks[id] = today();
+  if (marks[id]) delete marks[id]; else { marks[id] = today(); pressed = id; }
   const ok = saveLocal();
-  if (cloud) push(id); else { pending.push(id); if (!ok && !window.claude) $("msg").textContent = "이 브라우저에서는 기록이 저장되지 않아요."; }
+  if (cloud) push(id); else { pending.push(id); if (!ok && !window.claude) $("msg").textContent = T.noSave; }
   render(true);
 }
 async function connect() {
@@ -45,7 +73,7 @@ async function connect() {
       cloud = {doc: id => db.doc(base + "/" + id)};
       new Set(early).forEach(push);
       render(true);
-    }, () => { $("msg").textContent = "저장된 기록을 불러오지 못했어요."; });
+    }, () => { $("msg").textContent = T.loadFail; });
   } catch {}
 }
 
@@ -71,26 +99,32 @@ function fitSites(list) {
   const w = Math.max(Math.max(...xs) - x, 3), h = Math.max(Math.max(...ys) - y, 3);
   fit({x, y, width: w, height: h}, Math.max(w, h) * .35);
 }
-const zoomed = () => !!st.region;
+const zoomed = () => !!st.region || view[2] < 330;
 const mapSites = () => SITES.filter(s => inSeason(s, st.season) && (!st.route || s.routes.includes(st.route)) && (!st.todo || !marks[s.id]));
 
 function drawOver() {
   const k = scale(), pool = mapSites();
-  map.classList.toggle("in", zoomed());
+  map.classList.toggle("in", zoomed()); map.classList.toggle("has", !!st.region);
+  $("back").hidden = !zoomed(); $("zoom").hidden = !zoomed(); $("hint").hidden = zoomed() || !!st.sheet;
   map.querySelectorAll(".reg").forEach(p => {
     p.classList.toggle("sel", p.dataset.r === st.region);
     p.classList.toggle("none", !pool.some(s => s.region === p.dataset.r));
   });
-  let h = `<text x="426" y="${96 - 5 * k}" font-size="${12 * k}" fill="#fff">울릉도·독도</text>`;
+  map.querySelectorAll(".reg").forEach(p => {   // 찍을수록 지역 색이 진해진다
+    const a = pool.filter(s => s.region === p.dataset.r), t = a.length ? a.filter(s => marks[s.id]).length / a.length : 0;
+    p.style.fill = `color-mix(in srgb, var(--deep) ${Math.round(t * 100)}%, var(--land))`;
+  });
+  let h = `<text class="ut" x="426" y="${96 - 5 * k}" font-size="${(lang === "ko" ? 12 : 10) * k * Math.min(1, $("stage").clientWidth / 390)}">${T.ulleung}</text>`;
   if (!zoomed()) {
-    h += pool.map(s => `<circle class="dot" cx="${s.x}" cy="${s.y}" r="${3.2 * k}" fill="${marks[s.id] ? color(s) : "var(--pin)"}" stroke="${color(s)}" stroke-width="${1.6 * k}"/>`).join("");
+    const u = k * Math.min(1, $("stage").clientWidth / 390, $("stage").clientHeight / 470);   // 작은 화면에서는 이름도 조금 작게
     h += Object.entries(LABEL).map(([r, [x, y, sea]]) => {
-      const a = pool.filter(s => s.region === r), n = a.filter(s => marks[s.id]).length;
-      return `<g class="lab${sea ? " sea" : ""}" data-r="${r}"${a.length ? ` role="button" tabindex="0" aria-label="${r} ${a.length}곳 중 ${n}곳 찍음"` : ""}>`
-        + `<rect x="${x - 26 * k}" y="${y - 17 * k}" width="${52 * k}" height="${(a.length ? 38 : 22) * k}" fill="transparent"/>`
-        + (sea ? "" : `<rect x="${x - (r.length * 7 + 5) * k}" y="${y - 13 * k}" width="${(r.length * 14 + 10) * k}" height="${(a.length ? 32 : 18) * k}" rx="${5 * k}" fill="var(${a.length ? "--land" : "--land0"})" opacity=".86"/>`)
-        + `<text x="${x}" y="${y}" font-size="${(a.length ? 14 : 12) * k}">${r}</text>`
-        + (a.length ? `<text class="n" x="${x}" y="${y + 15 * k}" font-size="${13 * k}">${n}/${a.length}</text>` : "") + `</g>`;
+      const a = pool.filter(s => s.region === r), n = a.filter(s => marks[s.id]).length, t = n ? `${n}/${a.length}` : String(a.length), w = (t.length * 8 + 14) * u;
+      if (!a.length && (r === "세종" || r === "대전")) return "";   // 좁은 곳에 겹쳐 보여 거점이 없으면 이름을 뺀다
+      if (!a.length) return `<g class="lab none"><text x="${x}" y="${y}" font-size="${12 * u}">${T.region(r)}</text></g>`;
+      return `<g class="lab${!sea && n / a.length > .5 ? " dark" : ""}" data-r="${r}" role="button" tabindex="0" aria-label="${T.regLabel(T.region(r), a.length, n)}">`
+        + `<rect x="${x - 24 * u}" y="${y - 17 * u}" width="${48 * u}" height="${44 * u}" fill="transparent"/>`
+        + `<text x="${x}" y="${y}" font-size="${(lang === "ko" ? 14 : 12.5) * u}">${T.region(r)}</text><rect class="pill" x="${x - w / 2}" y="${y + 5 * u}" width="${w}" height="${19 * u}" rx="${9.5 * u}"/>`
+        + `<text class="n" x="${x}" y="${y + 19 * u}" font-size="${13 * u}">${t}</text></g>`;
     }).join("");
   } else {
     const groups = [], used = [];
@@ -101,14 +135,14 @@ function drawOver() {
     });
     h += groups.map(g => {
       const s = g.list[0], many = g.list.length > 1, done = g.list.every(s => marks[s.id]), c = color(s), r = (many ? 16 : 12) * k;
-      const name = s.name.split(" ").slice(1).join(" ") || s.name, short = name.length > 11 ? name.slice(0, 10) + "…" : name;
-      const half = short.length * 6.5 * k, free = !many && !used.some(u => Math.abs(u.x - g.x) < u.half + half && Math.abs(u.y - g.y) < 16 * k)
+      const short = cutName(s, 11);
+      const half = short.length * (lang === "ko" ? 6.5 : 3.8) * k, free = !many && !used.some(u => Math.abs(u.x - g.x) < u.half + half && Math.abs(u.y - g.y) < 16 * k)
         && !groups.some(o => o !== g && Math.abs(o.x - g.x) < half + 14 * k && Math.abs(o.y - g.y - 22 * k) < 18 * k);
       if (free) used.push({x: g.x, y: g.y, half});
-      return `<g class="pin" role="button" tabindex="0" data-ids="${g.list.map(s => s.id).join()}" aria-label="${esc(many ? g.list.length + "곳 모여 있음" : s.name + (done ? ", 찍음" : ""))}">`
-        + `<circle class="hit" cx="${g.x}" cy="${g.y}" r="${22 * k}"/><circle cx="${g.x}" cy="${g.y}" r="${r}" fill="${done ? c : "var(--pin)"}" stroke="${c}" style="stroke-width:${3 * k}"/>`
-        + (many ? `<text x="${g.x}" y="${g.y + 5 * k}" font-size="${14 * k}" fill="${done ? "var(--on)" : c}">${g.list.length}</text>`
-          : (done ? `<path d="M${g.x - 5 * k},${g.y}l${4 * k},${4 * k}l${6 * k},${-8 * k}" fill="none" stroke="var(--on)" stroke-width="${2.4 * k}"/>` : "")
+      return `<g class="pin" role="button" tabindex="0" data-ids="${g.list.map(s => s.id).join()}" aria-label="${esc(many ? T.cluster(g.list.length) : info(s).name + (done ? T.isDone : ""))}">`
+        + `<circle class="hit" cx="${g.x}" cy="${g.y}" r="${22 * k}"/><circle cx="${g.x}" cy="${g.y}" r="${r}" fill="${done ? "var(--ink)" : c}" stroke="var(--bg)" stroke-width="${2.5 * k}"/>`
+        + (many ? `<text x="${g.x}" y="${g.y + 5 * k}" font-size="${14 * k}" fill="var(--bg)">${g.list.length}</text>`
+          : (done ? `<path d="M${g.x - 5 * k},${g.y}l${4 * k},${4 * k}l${6 * k},${-8 * k}" fill="none" stroke="var(--bg)" stroke-width="${2.4 * k}"/>` : `<circle cx="${g.x}" cy="${g.y}" r="${3.5 * k}" fill="var(--bg)"/>`)
           + (!free ? "" : `<text class="nm" style="stroke-width:${3 * k}px" x="${g.x}" y="${g.y + 27 * k}" font-size="${13 * k}">${esc(short)}</text>`)) + `</g>`;
     }).join("");
   }
@@ -116,7 +150,7 @@ function drawOver() {
   over.innerHTML = h;
 }
 function goRegion(r) {
-  st.region = r; st.group = null; st.all = false;
+  st.region = r; st.group = null; st.all = false; st.sheet = r ? "half" : "";
   if (r) fitSites(SITES.filter(s => s.region === r)); else setView([...FULL]);
   render();
 }
@@ -124,9 +158,8 @@ function pickPin(ids) {
   const list = ids.split(",").map(i => byId[i]);
   const spread = Math.max(...list.map(a => Math.hypot(a.x - list[0].x, a.y - list[0].y)));
   if (list.length > 1 && spread > .15 && view[2] > 7) return fitSites(list);
-  st.group = ids.split(","); st.open = list.length === 1 ? ids : null;
-  render();
-  $("count").scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth"});
+  st.group = ids.split(","); st.open = list.length === 1 ? ids : null; st.sheet = "half";
+  render(); $("sheetlist").scrollTop = 0;
 }
 function hit(el) {
   const pin = el.closest(".pin"), reg = el.closest("[data-r]");
@@ -139,7 +172,7 @@ map.addEventListener("pointerdown", e => { if (!ptr.size) { moved = 0; target = 
 addEventListener("pointermove", e => {
   const old = ptr.get(e.pointerId); if (!old) return;
   moved += Math.hypot(e.clientX - old.clientX, e.clientY - old.clientY); ptr.set(e.pointerId, e);
-  if (!zoomed() || moved < 6) return;
+  if (moved < 6 || (ptr.size === 1 && !zoomed())) return;
   if (ptr.size === 1) { const k = scale(); setView([view[0] - (e.clientX - old.clientX) * k, view[1] - (e.clientY - old.clientY) * k, view[2], view[3]]); }
   else {
     const [a, b] = [...ptr.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -149,7 +182,7 @@ addEventListener("pointermove", e => {
 });
 const up = e => { if (!ptr.delete(e.pointerId)) return; gap = 0; if (e.type === "pointerup" && !ptr.size && moved < 8 && target) hit(target); };
 addEventListener("pointerup", up); addEventListener("pointercancel", up);
-map.addEventListener("wheel", e => { if (zoomed()) { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1.15 : .87, ...toMap(e)); } }, {passive: false});
+map.addEventListener("wheel", e => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1.15 : .87, ...toMap(e)); }, {passive: false});
 map.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hit(e.target); } });
 $("zin").onclick = () => zoomBy(.6);
 $("zout").onclick = () => zoomBy(1.6);
@@ -158,73 +191,150 @@ $("back").onclick = () => goRegion("");
 /* ---------- 목록 ---------- */
 const km = s => Math.hypot(s.x - st.here.x, s.y - st.here.y) * 1.11;
 function card(s) {
-  const plus = r => s.plus.includes(r), only = s.plus.length === s.routes.length, on = marks[s.id], place = encodeURIComponent(s.find || s.addr);
+  const v = info(s), plus = r => s.plus.includes(r), only = s.plus.length === s.routes.length, on = marks[s.id], query = encodeURIComponent(s.find || s.addr);
   const row = (t, d) => d ? `<dt>${t}</dt><dd>${d}</dd>` : "";
-  const num = (s.tel.match(/\d{2,4}-\d{3,4}(-\d{4})?/) || [])[0];
-  return `<li data-id="${s.id}" style="--c:${color(s)}"><div><h3>${esc(s.name)}</h3>
-    <p class="box">${only ? "도장 없이 인정 (플러스 거점)" : esc(s.box)}</p>
-    <p class="rt">${s.routes.map(r => ROUTES[r - 1] + (plus(r) && !only ? " (플러스)" : "")).join(", ")}${st.here ? `, 직선 ${km(s).toFixed(km(s) < 10 ? 1 : 0)}km` : ""}</p></div>
-    <button type="button" class="mark" id="m${s.id}" aria-pressed="${!!on}" aria-label="${esc(s.name)} ${on ? "찍음, 누르면 취소" : "찍은 것으로 기록"}">${on ? "찍음" + (on.length === 10 ? `<br>${+on.slice(5, 7)}.${+on.slice(8)}` : "") : only ? "방문<br>표시" : "도장<br>기록"}</button>
-    <details${st.open === s.id ? " open" : ""}><summary id="d${s.id}">이용 시간과 가는 길</summary>
-      ${s.tip ? `<p class="tip">${esc(s.tip)}</p>` : ""}
-      <dl>${row("스탬프함", esc(s.box))}${row("도장 시간", esc(s.time))}${row(s.time ? "관람 시간" : "운영 시간", esc(s.hours))}${row("요금", esc(s.fee))}
-      ${row("전화", num ? esc(s.tel).replace(num, `<a href="tel:${num}">${num}</a>`) : esc(s.tel))}${row("주소", esc(s.addr))}</dl>
-      <div class="go"><a href="https://map.kakao.com/?q=${place}" target="_blank" rel="noopener">카카오맵</a><a href="https://map.naver.com/p/search/${place}" target="_blank" rel="noopener">네이버 지도</a></div>
+  const num = (s.tel.match(/\d{2,4}-\d{3,4}(-\d{4})?/) || [])[0], call = num && `<a href="tel:${num}">${num}</a>`;
+  return `<li data-id="${s.id}" style="--c:${color(s)}"><div><h3>${esc(v.name)}</h3>
+    <p class="box">${only ? T.plusOnly : esc(v.box)}</p>
+    <p class="rt">${s.routes.map(r => routeName(r) + (plus(r) && !only ? T.plus : "")).join(", ")}${st.here ? T.km(km(s).toFixed(km(s) < 10 ? 1 : 0)) : ""}</p></div>
+    <button type="button" class="mark${pressed === s.id ? " new" : ""}" id="m${s.id}" aria-pressed="${!!on}" aria-label="${esc(on ? T.markOn(v.name) : T.markOff(v.name))}">${on ? seal(s) + (on.length === 10 ? T.date(+on.slice(5, 7), +on.slice(8)) : T.done) : only ? T.visit : T.stamp}</button>
+    <details${st.open === s.id ? " open" : ""}><summary id="d${s.id}">${T.detail}</summary>
+      ${v.tip ? `<p class="tip">${esc(v.tip)}</p>` : ""}
+      <dl>${row(T.box, esc(v.box))}${row(T.time, esc(v.time))}${row(v.time ? T.visitHours : T.hours, esc(v.hours))}${row(T.fee, esc(v.fee))}
+      ${row(T.tel, num ? (lang === "ko" ? esc(s.tel).replace(num, call) : call) : "")}${row(T.addr, `<span lang="ko">${esc(s.addr)}</span>`)}</dl>
+      <div class="go"><a href="https://map.kakao.com/?q=${query}" target="_blank" rel="noopener">${T.kakao}</a><a href="https://map.naver.com/p/search/${query}" target="_blank" rel="noopener">${T.naver}</a></div>
     </details></li>`;
+}
+const line = r => { const a = SITES.filter(s => s.routes.includes(r)); return [a.filter(s => marks[s.id]).length, a.length]; };
+const VIEWS = {map: ["v-map", "sheetlist"], list: ["v-list", "list"], mine: ["v-mine", "routes"]};
+function fill(ul, list, extra, keep) {
+  const opened = keep ? [...ul.querySelectorAll("details[open]")].map(d => d.closest("li").dataset.id) : [];
+  ul.innerHTML = list.map(card).join("") + extra;
+  opened.forEach(id => ul.querySelector(`[data-id="${id}"] details`)?.setAttribute("open", ""));
 }
 function render(keep) {
   const focus = keep && document.activeElement?.id;
-  if (keep) st.open = $("list").querySelector("details[open]")?.closest("li").dataset.id || null;
-  const opened = keep ? [...$("list").querySelectorAll("details[open]")].map(d => d.closest("li").dataset.id) : [];
-  const cnt = n => { const a = SITES.filter(s => inSeason(s, n)); return `${a.filter(s => marks[s.id]).length}/${a.length}곳`; };
-  $("progress").textContent = `시즌1 ${cnt(1)}, 시즌2 ${cnt(2)} 찍었어요`;
+  if (keep) st.open = null;
+  for (const [v, [box, ul]] of Object.entries(VIEWS)) {   // 보이는 화면만 그린다
+    $(box).hidden = v !== st.view;
+    if (v !== st.view) $(ul).innerHTML = "";
+  }
+  document.querySelectorAll("nav button").forEach(b => b.dataset.v === st.view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   $("seasons").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.s === st.season));
-  $("back").hidden = !zoomed();
-  $("zoom").hidden = !zoomed();
-  const pool = mapSites(), names = [...new Set(Object.keys(LABEL))].filter(r => SITES.some(s => s.region === r));
-  $("regions").innerHTML = ["", ...names].map(r => `<button type="button" id="r-${r}" data-r="${r}" aria-pressed="${st.region === r}">${r || "전국"} ${pool.filter(s => !r || s.region === r).length}</button>`).join("");
-  $("route").innerHTML = `<option value="0">모든 길</option>` + ROUTES.map((n, i) => st.season && (i >= 10) !== (st.season === 2) ? "" : `<option value="${i + 1}">${n}</option>`).join("");
-  $("route").value = st.route;
-  let list = pool;
-  if (st.group) list = list.filter(s => st.group.includes(s.id));
-  else if (st.region) list = list.filter(s => s.region === st.region);
-  const q = st.q.trim().toLowerCase();
-  if (q) list = SITES.filter(s => inSeason(s, st.season) && q.split(/\s+/).every(w => (s.name + s.addr + s.box + s.region + s.routes.map(r => ROUTES[r - 1])).toLowerCase().includes(w)));
-  if (st.here) list = [...list].sort((a, b) => km(a) - km(b));
-  $("count").textContent = `${q ? "검색 결과" : st.group ? "고른 거점" : st.region || "전국"} ${list.length}곳`;
-  const cut = !st.all && !q && list.length > 20;
-  $("list").innerHTML = (cut ? list.slice(0, 12) : list).map(card).join("") + (cut ? `<button type="button" id="more">${list.length - 12}곳 더 보기</button>` : "")
-    + (st.group && !q ? `<button type="button" id="more" data-clear="1">${esc(st.region || "전국")} 전체 보기</button>` : "")
-    + (!list.length ? `<p>조건에 맞는 거점이 없어요. 검색어나 필터를 바꿔 보세요.</p>` : "");
-  opened.forEach(id => $("list").querySelector(`[data-id="${id}"] details`)?.setAttribute("open", ""));
-  $("routes").innerHTML = ROUTES.map((n, i) => {
-    const a = SITES.filter(s => s.routes.includes(i + 1)), d = a.filter(s => marks[s.id]).length;
-    if (st.season && (i >= 10) !== (st.season === 2)) return "";
-    return `<li><button type="button" data-route="${i + 1}" id="w${i}" style="--c:var(${i >= 10 ? "--s2" : "--s1"})"><span>${n}</span><span>${d}/${a.length}</span><i><b style="width:${d / a.length * 100}%"></b></i></button></li>`;
-  }).join("");
+  const pool = mapSites(), names = Object.keys(LABEL).filter(r => SITES.some(s => s.region === r));
+  const inRegion = r => pool.filter(s => !r || s.region === r);
+  if (st.view === "map") {
+    const n = pool.filter(s => marks[s.id]).length;
+    $("hint").innerHTML = T.hint(pool.length, n);
+    const picked = st.route ? routeName(st.route) : st.todo ? T.todo : "";
+    $("clear").hidden = !picked; $("clear").textContent = T.clear(picked);
+    const sheet = $("sheet"), list = st.group ? pool.filter(s => st.group.includes(s.id)) : inRegion(st.region);
+    sheet.hidden = !st.sheet; sheet.classList.toggle("full", st.sheet === "full");
+    $("grab").setAttribute("aria-label", st.sheet === "full" ? T.small : T.big);
+    $("sheettitle").textContent = T.places(st.group ? T.picked : T.region(st.region), list.length);
+    if (st.sheet) fill($("sheetlist"), list, st.group && st.region ? `<button type="button" class="more" data-clear="1">${T.allOf(T.region(st.region))}</button>` : list.length ? "" : `<p>${T.none}</p>`, keep);
+    drawOver();
+  }
+  if (st.view === "list") {
+    $("region").innerHTML = ["", ...names].map(r => `<option value="${r}">${r ? T.region(r) : T.anyRegion}</option>`).join(""); $("region").value = st.region;
+    $("route").innerHTML = `<option value="0">${T.anyRoute}</option>` + ROUTES.map((n, i) => st.season && (i >= 10) !== (st.season === 2) ? "" : `<option value="${i + 1}">${routeName(i + 1)}</option>`).join(""); $("route").value = st.route;
+    $("todo").checked = st.todo;
+    const q = st.q.trim().toLowerCase();
+    let list = inRegion(st.region);
+    if (q) list = SITES.filter(s => inSeason(s, st.season) && q.split(/\s+/).every(w => (s.name + s.addr + s.box + s.region + T.region(s.region) + s.en.name + s.en.box + s.routes.map(r => ROUTES[r - 1] + ROUTES_EN[r - 1])).toLowerCase().includes(w)));
+    if (st.here) list = [...list].sort((a, b) => km(a) - km(b));
+    const cut = !st.all && !q && list.length > 24;
+    $("count").textContent = T.places(q ? T.results : st.region ? T.region(st.region) : T.nation, list.length);
+    fill($("list"), cut ? list.slice(0, 15) : list, cut ? `<button type="button" class="more">${T.more(list.length - 15)}</button>` : list.length ? "" : `<p>${T.none}</p>`, keep);
+  }
+  if (st.view === "mine") {
+    $("total").innerHTML = [1, 2].map(n => { const a = SITES.filter(s => inSeason(s, n)); return `<p>${T["s" + n]}<strong>${a.filter(s => marks[s.id]).length}</strong><span>${T.of(a.length)}</span></p>`; }).join("");
+    $("routes").innerHTML = ROUTES.map((n, i) => {
+      if (st.season && (i >= 10) !== (st.season === 2)) return "";
+      const [d, a] = line(i + 1);
+      return `<li style="--c:var(${i >= 10 ? "--s2" : "--s1"})"><button type="button" class="page" data-route="${i + 1}" id="w${i}" aria-label="${T.page(routeName(i + 1), a, d)}">${motif(i + 1)}<b>${routeName(i + 1)}</b><span>${d}/${a}</span></button><div class="slots">`
+        + SITES.filter(s => s.routes.includes(i + 1)).map(s => `<button type="button" class="slot" data-slot="${s.id}"${marks[s.id] ? " data-on" : ""} aria-label="${esc(info(s).name)}${marks[s.id] ? T.isDone : ""}">${marks[s.id] ? seal(s) : `<i>${motif(i + 1)}</i>`}${esc(cutName(s, lang === "ko" ? 12 : 17))}</button>`).join("") + `</div></li>`;
+    }).join("");
+  }
+  pressed = "";
   if (focus) $(focus)?.focus({preventScroll: true});
-  drawOver();
 }
-$("seasons").onclick = e => { const b = e.target.closest("button"); if (b) { st.season = +b.dataset.s; st.route = 0; st.group = null; render(); } };
-$("regions").onclick = e => { const b = e.target.closest("button"); if (b) { $("q").value = st.q = ""; const x = $("regions").scrollLeft; goRegion(b.dataset.r); $("regions").scrollLeft = x; } };
-$("route").onchange = e => { st.route = +e.target.value; st.group = null; if (st.route) goRegion(""); else render(); };
+const show = v => { st.view = v; st.open = null; render(); };
+document.querySelector("nav").onclick = e => { const b = e.target.closest("button"); if (b) show(b.dataset.v); };
+$("seasons").onclick = e => { const b = e.target.closest("button"); if (b) { st.season = +b.dataset.s; st.route = 0; st.group = null; if (!st.region) st.sheet = ""; render(); } };
+$("clear").onclick = () => { st.route = 0; st.todo = false; render(); };
+$("region").onchange = e => { st.all = false; const r = e.target.value; goRegion(r); };
+$("route").onchange = e => { st.route = +e.target.value; st.group = null; render(); };
 $("todo").onchange = e => { st.todo = e.target.checked; render(); };
 $("q").oninput = e => { st.q = e.target.value; render(); };
-$("list").onclick = e => {
-  const m = e.target.closest(".mark"), more = e.target.closest("#more");
+document.querySelector("main").addEventListener("click", e => {
+  const m = e.target.closest(".mark"), more = e.target.closest(".more");
   if (m) toggle(m.closest("li").dataset.id);
   if (more) { if (more.dataset.clear) st.group = null; else st.all = true; render(); }
+});
+$("routes").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+  st.view = "map";
+  if (b.dataset.route) { st.route = +b.dataset.route; return goRegion(""); }
+  const s = byId[b.dataset.slot]; st.route = 0; st.todo = false; $("v-map").hidden = false; goRegion(s.region); pickPin(s.id);
 };
-$("routes").onclick = e => { const b = e.target.closest("button"); if (b) { st.route = +b.dataset.route; $("q").value = st.q = ""; st.group = null; goRegion(""); $("count").scrollIntoView(); } };
+
+/* ---------- 아래 목록 끌기: 위로 크게, 아래로 닫기 ---------- */
+const sheet = $("sheet"), grip = $("grip");
+const closeSheet = () => { st.sheet = ""; st.group = null; render(); };
+let from = null;
+grip.addEventListener("pointerdown", e => { if (e.target.id === "close") return; from = {y: e.clientY, h: sheet.offsetHeight, d: 0}; grip.setPointerCapture(e.pointerId); });
+grip.addEventListener("pointermove", e => {
+  if (!from) return;
+  from.d = from.y - e.clientY; sheet.classList.add("drag"); sheet.style.height = Math.max(60, from.h + from.d) + "px";
+});
+const drop = e => {
+  if (!from) return;
+  const d = from.d; from = null; sheet.classList.remove("drag"); sheet.style.height = "";
+  if (e.type === "pointercancel") return;
+  if (Math.abs(d) < 8) st.sheet = st.sheet === "full" ? "half" : "full";
+  else if (d > 40) st.sheet = "full";
+  else if (d < -40) { if (st.sheet === "full" && d > -300) st.sheet = "half"; else return closeSheet(); }
+  render(true);
+};
+grip.addEventListener("pointerup", drop); grip.addEventListener("pointercancel", drop);
+$("grab").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); st.sheet = st.sheet === "full" ? "half" : "full"; render(true); } });
+$("close").onclick = closeSheet;
+
+/* ---------- 옆 메뉴: 지도 고르기 ---------- */
+const menu = open => {
+  $("drawer").classList.toggle("open", open); $("drawer").inert = !open; $("scrim").hidden = !open;
+  $("menu").setAttribute("aria-expanded", open);
+  if (open) $("maps").querySelector("button").focus({preventScroll: true}); else $("menu").focus({preventScroll: true});
+};
+function drawMaps() {
+  $("maps").innerHTML = MAPS.map(m => `<li><button type="button" id="map-${m.id}" data-m="${m.id}" aria-pressed="${m.id === mapId}" ${m.ready ? "" : " disabled"}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${m.icon}"/></svg><span><b>${T.maps[m.id][0]}</b><small>${T.maps[m.id][1](SITES.length)}</small></span><em>${m.id === mapId ? T.viewing : m.ready ? "" : T.soon}</em></button></li>`).join("");
+}
+$("menu").onclick = () => menu(true);
+$("scrim").onclick = () => menu(false);
+$("maps").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) { mapId = b.dataset.m; drawMaps(); menu(false); st.view = "map"; goRegion(""); } };
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("scrim").hidden) menu(false); });
+/* ---------- 언어 ---------- */
+function setLang(l) {
+  lang = l; T = TEXT[l]; document.documentElement.lang = l;
+  document.querySelectorAll("[data-t]").forEach(e => { e.innerHTML = T[e.dataset.t]; });
+  $("title").textContent = T.title; $("lang").textContent = T.other; $("lang").lang = l === "ko" ? "en" : "ko";
+  $("q").placeholder = T.search;
+  Object.entries({q: "search", map: "mapLabel", menu: "menu", zin: "zin", zout: "zout", region: "pickRegion", route: "pickRoute"}).forEach(([id, k]) => $(id).setAttribute("aria-label", T[k]));
+  drawMaps();
+}
+$("lang").onclick = () => { setLang(lang === "ko" ? "en" : "ko"); try { localStorage.setItem("heritage-lang", lang); } catch {} render(true); };
+setLang(lang);
+$("roundel").innerHTML = `<linearGradient id="pearl" gradientUnits="userSpaceOnUse" x1="-50" y1="-50" x2="50" y2="50"><stop stop-color="#8fe3d6"/><stop offset=".3" stop-color="#d9c2f0"/><stop offset=".55" stop-color="#f7dcd0"/><stop offset=".8" stop-color="#8fc7f2"/><stop offset="1" stop-color="#c9f0c4"/></linearGradient><circle r="48"/><circle r="44"/><circle r="9"/><circle r="4"/>` + [...Array(8)].map((_, i) => `<path transform="rotate(${i * 45})" d="M0-12C-13-22-9-36 0-41C9-36 13-22 0-12zM0-18v-12"/>`).join("");   // 연꽃무늬 수막새
+
 $("near").hidden = !!window.claude || !navigator.geolocation;   // claude.ai 안에서는 위치를 쓸 수 없다
 $("near").onclick = () => {
-  $("msg").textContent = "위치를 확인하고 있어요.";
+  $("msg").textContent = T.locating;
   navigator.geolocation.getCurrentPosition(p => {
     const [x, y] = project({lat: p.coords.latitude, lng: p.coords.longitude});
-    st.here = {x, y}; st.group = null; $("msg").textContent = ""; goRegion("");
-  }, () => { $("msg").textContent = "위치를 가져오지 못했어요. 브라우저의 위치 권한을 확인해 주세요."; }, {timeout: 10000});
+    st.here = {x, y}; $("msg").textContent = ""; render();
+  }, () => { $("msg").textContent = T.noLoc; }, {timeout: 10000});
 };
-$("date").textContent = DATA_DATE;
 const sizeWatch = new ResizeObserver(() => drawOver()); sizeWatch.observe(map);
 setView([...FULL]); render(); connect();
 }
